@@ -1,0 +1,43 @@
+name: Hybrid room light bake
+on:
+  push:
+    branches:
+      - experiment/hybrid-bake
+    paths:
+      - 'hybrid-probe/**'
+      - '.github/workflows/hybrid-bake.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned Blender release and source model
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p hybrid-probe/input hybrid-probe/output /tmp/blender
+          curl --fail --location --retry 3 https://download.blender.org/release/Blender4.5/blender-4.5.3-linux-x64.tar.xz -o /tmp/blender.tar.xz
+          tar -xJf /tmp/blender.tar.xz --strip-components=1 -C /tmp/blender
+          /tmp/blender/blender --version
+          curl --fail --location --retry 3 https://raw.githubusercontent.com/gkjohnson/3d-demo-data/b98f962e0f3210af09a2cf8d0df4b09b987457d8/models/bitterli-rendering-resources/grey-and-white-room.glb -o hybrid-probe/input/source.glb
+          test "$(git hash-object hybrid-probe/input/source.glb)" = "c54f33f0572bdb75632e20a5097b0a9132c4683c"
+      - name: Render references and bake independent lighting groups
+        shell: bash
+        run: |
+          set -euo pipefail
+          /tmp/blender/blender -b --factory-startup --python-exit-code 1 --python hybrid-probe/bake.py -- hybrid-probe/input/source.glb hybrid-probe/output
+          for file in room.glb reference-day.png reference-lamps.png reference-both.png day-indirect.exr lamps-indirect.exr day-diffuse.exr lamps-diffuse.exr manifest.json; do
+            test -s "hybrid-probe/output/$file"
+          done
+      - name: Preserve output even if bake is interrupted
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hybrid-room-lightmaps
+          path: hybrid-probe/output/
+          if-no-files-found: warn
+          retention-days: 7
