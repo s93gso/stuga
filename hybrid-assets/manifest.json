@@ -1,0 +1,106 @@
+{
+  "model": "The Grey & White Room",
+  "author": "Wig42",
+  "license": "CC BY 3.0",
+  "source": "Benedikt Bitterli rendering resources / gkjohnson 3d-demo-data",
+  "geometry": "imported; UV1 added, scale applied for UV packing",
+  "renderer": "4.5.3 LTS",
+  "bake_receivers": 62,
+  "uv1_primitives": 62,
+  "light_specs": [
+    {
+      "name": "day",
+      "position": [
+        4.8,
+        2.1,
+        -1.7
+      ],
+      "target": [
+        1.8,
+        1,
+        -2.0
+      ],
+      "power": 450,
+      "color": [
+        0.8,
+        0.9,
+        1.0
+      ],
+      "size": 1.8
+    },
+    {
+      "name": "lamp1",
+      "position": [
+        3.055,
+        1.77,
+        -3.43
+      ],
+      "target": [
+        3.05,
+        0.8,
+        -2.1
+      ],
+      "power": 45,
+      "color": [
+        1,
+        0.72,
+        0.44
+      ],
+      "size": 0.18
+    },
+    {
+      "name": "lamp2",
+      "position": [
+        0.815,
+        1.77,
+        -3.43
+      ],
+      "target": [
+        0.815,
+        0.8,
+        -2.1
+      ],
+      "power": 45,
+      "color": [
+        1,
+        0.72,
+        0.44
+      ],
+      "size": 0.18
+    }
+  ],
+  "atlas_size": 1024,
+  "samples": 48,
+  "maps": {
+    "day-indirect": {
+      "passes": [
+        "INDIRECT"
+      ],
+      "max": 2.462127923965454,
+      "mean": 0.0022907420061528683
+    },
+    "lamps-indirect": {
+      "passes": [
+        "INDIRECT"
+      ],
+      "max": 1.1454004049301147,
+      "mean": 0.0004916061880066991
+    },
+    "day-diffuse": {
+      "passes": [
+        "DIRECT",
+        "INDIRECT"
+      ],
+      "max": 12.738948822021484,
+      "mean": 0.006460212636739016
+    },
+    "lamps-diffuse": {
+      "passes": [
+        "DIRECT",
+        "INDIRECT"
+      ],
+      "max": 2.273388385772705,
+      "mean": 0.0012010576901957393
+    }
+  }
+}
