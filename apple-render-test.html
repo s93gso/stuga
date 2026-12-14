@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Skogby – Apple renderingsprov 01</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:#141416;color:#fff;font:15px -apple-system,BlinkMacSystemFont,system-ui,sans-serif}model{display:block;position:absolute;inset:0;width:100%;height:100%;background:#141416;dynamic-range-limit:no-limit}main{position:relative;height:100dvh;overflow:hidden}header,footer{position:absolute;z-index:1;left:12px;right:12px;padding:12px;border-radius:16px;background:rgba(20,20,22,.86);backdrop-filter:blur(16px);border:1px solid #ffffff26}header{top:max(12px,env(safe-area-inset-top))}footer{bottom:max(12px,env(safe-area-inset-bottom))}strong{font-size:16px}small{display:block;color:#c4c6ca;margin-top:5px;line-height:1.35}button,select{font:inherit;color:#fff;background:#ffffff16;border:1px solid #ffffff35;border-radius:10px;padding:10px;touch-action:manipulation}button:disabled,select:disabled{opacity:.5}#controls{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:8px}a{color:#c4dfef}#status{overflow-wrap:anywhere}#notice{position:absolute;top:50%;left:10%;right:10%;transform:translateY(-50%);text-align:center;line-height:1.5} [hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<model id="theater" stagemode="none"></model>
+<header><strong>Apple renderingsprov 01 · Teater</strong><small id="status">Kontrollerar stöd för HTML model…</small><small>WebKits originalmodell · ingen AR eller extern renderingsmotor</small></header>
+<div id="notice">Laddar den virtuella miljön…</div>
+<footer><label for="seat">Perspektiv</label> <select id="seat" disabled><option value="OA01">Främre salong</option><option value="OF09">Höger salong</option><option value="OI21">Längre bak</option><option value="BC25">Bakre salong</option><option value="G1A27">Balkong</option></select>
+<div id="controls"><button data-action="left" disabled>←</button><button data-action="forward" disabled>↑</button><button data-action="back" disabled>↓</button><button data-action="right" disabled>→</button><button data-action="turnLeft" disabled>Vrid −</button><button data-action="turnRight" disabled>Vrid +</button><button data-action="reset" disabled>Återställ</button></div>
+<small>Perspektiven kommer från WebKits originaldata. Pilarna provar stegvis virtuell förflyttning. <a href="https://webkit.org/demos/model-demos/ticket-sales.html">Originaldemo</a></small>
+</footer></main>
+<script>
+(async()=>{
+ const model=document.getElementById('theater'),status=document.getElementById('status'),notice=document.getElementById('notice'),seat=document.getElementById('seat');
+ const buttons=[...document.querySelectorAll('#controls button')];
+ const source='https://raw.githubusercontent.com/WebKit/WebKit/main/Websites/webkit.org/demos/model-demos/';
+ const positions={
+ OA01:{x:-3.427592,y:0.031875,z:6.3867,rotation_y:-5.183},
+ OF09:{x:6.640843,y:0.293667,z:8.602044,rotation_y:12.8029},
+ OI21:{x:6.619213,y:0.70513,z:10.41811,rotation_y:14.6991},
+ BC25:{x:-6.466249,y:2.748293,z:17.684345,rotation_y:-20.8434},
+ G1A27:{x:4.266244,y:5.497746,z:23.860651,rotation_y:16.631}
+ };
+ let pose={...positions[seat.value]};
+ function showError(e){status.textContent='Provet kunde inte slutföras';notice.hidden=false;notice.textContent=String(e?.message||e);seat.disabled=true;buttons.forEach(b=>b.disabled=true)}
+ function apply(){
+   // Identical inline transform order and scale as WebKit ticket-sales.js.
+   const t=new DOMMatrix();
+   t.scaleSelf(.1,.1,.1);
+   t.translateSelf(0,-1.1,0);
+   t.rotateSelf(0,-pose.rotation_y,0);
+   t.translateSelf(-pose.x,-pose.y,-pose.z);
+   model.entityTransform=t;
+   status.textContent='Apple HTML model · '+seat.value+' · '+pose.x.toFixed(2)+' / '+pose.y.toFixed(2)+' / '+pose.z.toFixed(2);
+ }
+ function reset(){pose={...positions[seat.value]};apply()}
+ try{
+   if(!('ready' in model)||!('entityTransform' in model))throw Error('Safari saknar det inbyggda model-API:t. Provet har ingen AR- eller WebGL-reservväg.');
+   model.setAttribute('environmentmap',source+'images/hdr/theater-map.exr');
+   model.setAttribute('src',source+'models/theater.usdz');
+   await model.ready;
+   apply();
+   notice.hidden=true;seat.disabled=false;buttons.forEach(b=>b.disabled=false);
+   seat.onchange=()=>{try{reset()}catch(e){showError(e)}};
+   buttons.forEach(b=>b.onclick=()=>{try{
+     const action=b.dataset.action,step=.25,angle=pose.rotation_y*Math.PI/180;
+     if(action==='reset'){reset();return;}
+     if(action==='turnLeft')pose.rotation_y-=10;
+     else if(action==='turnRight')pose.rotation_y+=10;
+     else if(action==='forward'||action==='back'){const sign=action==='forward'?1:-1;pose.x-=Math.sin(angle)*step*sign;pose.z-=Math.cos(angle)*step*sign;}
+     else {const sign=action==='right'?1:-1;pose.x+=Math.cos(angle)*step*sign;pose.z-=Math.sin(angle)*step*sign;}
+     apply();
+   }catch(e){showError(e)}});
+ }catch(e){showError(e)}
+})();
+</script></body></html>
