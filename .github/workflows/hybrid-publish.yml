@@ -1,0 +1,51 @@
+name: Publish existing hybrid bake for isolated viewer
+on:
+  push:
+    branches: [experiment/hybrid-bake]
+    paths: ['.github/workflows/hybrid-publish.yml']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: experiment/hybrid-bake
+      - uses: actions/download-artifact@v4
+        with:
+          name: hybrid-room-lightmaps
+          run-id: 49409834375
+          github-token: ${{ github.token }}
+          path: hybrid-assets
+      - name: Validate artifact contents and viewer syntax
+        run: |
+          set -euo pipefail
+          for f in room.glb reference-day.png reference-lamps.png reference-both.png day-indirect.exr lamps-indirect.exr day-diffuse.exr lamps-diffuse.exr manifest.json; do
+            test -s "hybrid-assets/$f"
+          done
+          python - <<'PY'
+          import json,struct,pathlib
+          p=pathlib.Path("hybrid-assets")
+          b=(p/"room.glb").read_bytes()
+          magic,v,n=struct.unpack_from("<4sII",b)
+          assert magic==b"glTF" and v==2 and n==len(b)
+          assert len(json.loads((p/"manifest.json").read_text())["maps"])==4
+          for f in p.glob("*.exr"):
+              assert f.read_bytes()[:4]==bytes([0x76,0x2f,0x31,0x01])
+          html=pathlib.Path("hybrid-view/index.html").read_text()
+          pathlib.Path("/tmp/viewer.mjs").write_text(html.split('<script type="module">')[1].split('</script>')[0])
+          PY
+          node --check /tmp/viewer.mjs
+      - name: Publish only benchmark assets to experiment branch
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add hybrid-assets
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Preserve verified Blender benchmark assets for WebGPU viewer"
+          git push origin HEAD:experiment/hybrid-bake
