@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Skogby – ljusprov 02</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:#191c20;color:#fff;font:15px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;overflow:hidden}canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}#hud{position:fixed;z-index:2;top:max(10px,env(safe-area-inset-top));left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}#info,#buttons,#error,#nav{background:#171b20d9;backdrop-filter:blur(16px);border:1px solid #ffffff24;border-radius:12px;padding:10px;pointer-events:auto}#info{font-size:12px;max-width:60%;line-height:1.4}strong{font-size:14px}button,select{font:inherit;color:white;background:#ffffff16;border:1px solid #ffffff40;border-radius:10px;padding:10px;touch-action:manipulation}button:active{background:#ffffff40}#buttons{display:grid;gap:6px;max-width:45%}#nav{position:fixed;z-index:2;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center}#error{position:fixed;z-index:3;top:50%;left:10%;right:10%;transform:translateY(-50%);line-height:1.5}a{color:#c3dfef}#stats{font-variant-numeric:tabular-nums}small{color:#cbd0d5}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.181.1/build/three.module.js","three/":"https://cdn.jsdelivr.net/npm/three@0.181.1/","three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.5/src/index.js","three-mesh-bvh/":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.5/","xatlas-web":"https://esm.sh/xatlas-web@0.1.0","three-gpu-pathtracer":"https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.24/src/index.js"}}</script></head>
+<body><div id="hud"><div id="info"><strong>Ljusprov 02 · White Room</strong><br><span id="status">Laddar grafikbibliotek…</span><br><span id="stats"></span><br><small><a href="https://benedikt-bitterli.me/resources/">Jay-Artist / Bitterli</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></small></div><div id="buttons"><button id="mode" disabled>Path tracing</button><select id="quality" aria-label="Upplösning" disabled><option value=".6">Snabb · 60%</option><option value=".85">Fin · 85%</option><option value="1">Full · 100%</option></select><button id="reset" disabled>Startvy</button></div></div>
+<div id="nav" hidden><button data-move="left">←</button><button data-move="forward">↑</button><button data-move="back">↓</button><button data-move="right">→</button></div><div id="error" hidden></div>
+<script type="module">
+const status=document.querySelector('#status'),stats=document.querySelector('#stats'),error=document.querySelector('#error'),mode=document.querySelector('#mode'),quality=document.querySelector('#quality'),reset=document.querySelector('#reset'),nav=document.querySelector('#nav');
+function fail(e){status.textContent='Startfel';error.hidden=false;error.replaceChildren(document.createTextNode(String(e?.message||e)));const a=document.createElement('a');a.href='https://gkjohnson.github.io/three-gpu-pathtracer/example/bundle/interior.html';a.textContent='Öppna originaldemonstrationen';error.append(document.createElement('hr'),a);}
+window.addEventListener('unhandledrejection',e=>fail(e.reason));window.addEventListener('error',e=>fail(e.error||e.message));
+try{
+const T=await import('three');
+const [{GLTFLoader},{DRACOLoader},{OrbitControls},{WebGLPathTracer},{MeshoptDecoder}]=await Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'),import('three/examples/jsm/loaders/DRACOLoader.js'),import('three/examples/jsm/controls/OrbitControls.js'),import('three-gpu-pathtracer'),import('three/examples/jsm/libs/meshopt_decoder.module.js')]);
+status.textContent='Laddar importerad interiör (2,8 MB)…';
+const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(1);renderer.setSize(innerWidth,innerHeight);renderer.toneMapping=T.ACESFilmicToneMapping;renderer.outputColorSpace=T.SRGBColorSpace;
+document.body.prepend(renderer.domElement);
+const draco=new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.181.1/examples/jsm/libs/draco/gltf/');
+const gltf=await new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder).loadAsync('https://raw.githubusercontent.com/gkjohnson/3d-demo-data/main/models/bitterli-rendering-resources/white-room.glb',e=>{if(e.total)status.textContent='Laddar modell '+Math.round(e.loaded/e.total*100)+'%'});
+draco.dispose();
+const scene=new T.Scene();scene.background=new T.Color(0xffffff);scene.add(gltf.scene);scene.updateMatrixWorld(true);
+const source=gltf.cameras.find(c=>c.isPerspectiveCamera);if(!source)throw Error('Modellen saknar en definierad perspektivkamera.');
+const camera=new T.PerspectiveCamera(source.fov,innerWidth/innerHeight,.025,500);camera.position.setFromMatrixPosition(source.matrixWorld);source.getWorldQuaternion(camera.quaternion);
+const dir=new T.Vector3(0,0,-1).applyQuaternion(camera.quaternion),bounds=new T.Box3().setFromObject(gltf.scene),size=bounds.getSize(new T.Vector3()).length();
+const distance=Math.max(.2,Math.min(3,size*.2));
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.copy(camera.position).addScaledVector(dir,distance);controls.enableDamping=false;controls.enablePan=true;controls.update();controls.saveState();
+let triangles=0;gltf.scene.traverse(o=>{if(o.isMesh){triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3}});
+status.textContent='Bygger accelerationstruktur…';await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+const pt=new WebGLPathTracer(renderer);pt.bounces=5;pt.tiles.set(2,2);pt.dynamicLowRes=true;pt.lowResScale=.2;pt.renderScale=.6;pt.filterGlossyFactor=.25;pt.rasterizeScene=true;pt.setScene(scene,camera);
+controls.addEventListener('change',()=>pt.updateCamera());let tracing=true;
+mode.onclick=()=>{tracing=!tracing;mode.textContent=tracing?'Path tracing':'Vanlig rendering';if(tracing)pt.reset()};
+quality.onchange=()=>{pt.renderScale=Number(quality.value);pt.reset()};
+reset.onclick=()=>{controls.reset();pt.updateCamera()};
+const moveStep=Math.max(.02,Math.min(.3,size*.025));
+nav.querySelectorAll('button').forEach(b=>b.onclick=()=>{const v=camera.getWorldDirection(new T.Vector3());v.y=0;v.normalize();const right=new T.Vector3().crossVectors(v,camera.up).normalize();let d=b.dataset.move;const delta=(d==='left'||d==='right'?right:v).multiplyScalar((d==='left'||d==='back'?-1:1)*moveStep);camera.position.add(delta);controls.target.add(delta);controls.update();pt.updateCamera();});
+window.addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();pt.updateCamera()});
+mode.disabled=quality.disabled=reset.disabled=false;nav.hidden=false;status.textContent='Importerad modell · WebGL2';
+let last=performance.now(),frames=0;
+function loop(){requestAnimationFrame(loop);if(document.hidden)return;controls.update();if(tracing){if(pt.samples<128||pt.isCompiling)pt.renderSample()}else renderer.render(scene,camera);frames++;const now=performance.now();if(now-last>1000){stats.textContent=(tracing?Math.floor(pt.samples)+' sampel · ':'')+Math.round(triangles).toLocaleString('sv-SE')+' trianglar';last=now;frames=0}}
+loop();
+}catch(e){fail(e)}
+</script></body></html>
