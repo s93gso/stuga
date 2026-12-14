@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <title>Skogby – provmiljö</title>
+  <style>
+    :root {
+      --bg: #091116;
+      --panel: rgba(12, 18, 22, 0.64);
+      --panel-strong: rgba(12, 18, 22, 0.82);
+      --text: #f1f1ea;
+      --muted: #bfd1c4;
+      --accent: #e0b66f;
+      --border: rgba(255,255,255,0.12);
+    }
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    }
+    #app {
+      position: fixed;
+      inset: 0;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+    .hud {
+      position: fixed;
+      left: max(14px, env(safe-area-inset-left));
+      top: max(14px, env(safe-area-inset-top));
+      right: max(14px, env(safe-area-inset-right));
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .panel {
+      width: min(500px, calc(100vw - 28px));
+      background: var(--panel);
+      backdrop-filter: blur(18px) saturate(1.15);
+      -webkit-backdrop-filter: blur(18px) saturate(1.15);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px 16px;
+      box-sizing: border-box;
+      pointer-events: auto;
+      box-shadow: 0 14px 28px rgba(0,0,0,.28);
+    }
+    .title {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: .01em;
+      margin-bottom: 4px;
+    }
+    .sub {
+      font-size: 13px;
+      line-height: 1.4;
+      color: var(--muted);
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .row > label {
+      font-size: 13px;
+      min-width: 74px;
+      color: var(--muted);
+    }
+    input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+    .badge {
+      margin-top: 10px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(255,255,255,.06);
+      border: 1px solid rgba(255,255,255,.08);
+      font-size: 12px;
+      color: #f8e3b8;
+    }
+    .legend {
+      position: fixed;
+      left: max(14px, env(safe-area-inset-left));
+      right: max(14px, env(safe-area-inset-right));
+      bottom: max(14px, env(safe-area-inset-bottom));
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+    }
+    .legend .panel {
+      width: auto;
+      max-width: min(520px, calc(100vw - 28px));
+      pointer-events: none;
+    }
+    .tiny {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    @media (max-width: 700px) {
+      .title { font-size: 16px; }
+      .sub, .tiny, .row > label { font-size: 12px; }
+      .panel { padding: 12px 14px; border-radius: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <div class="hud">
+    <div class="panel">
+      <div class="title">Skogby – provmiljö 01</div>
+      <div class="sub">Platsbunden testscen för iPhone 17 Pro: fasad, altan, tall/en-mark och gotländskt kvällsljus. Byggd som ny prototypfil för att bevara tidigare versioner.</div>
+      <div class="row">
+        <label for="timeSlider">Tid på dygnet</label>
+        <input id="timeSlider" type="range" min="6" max="22" step="0.25" value="19" />
+        <span id="timeLabel" class="sub">19:00</span>
+      </div>
+      <div class="badge" id="rendererBadge">Startar renderer…</div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div class="panel">
+      <div class="tiny">Mål med denna etapp: känna igen <strong>platsen</strong>, inte bara planlösningen. Närmiljön är medvetet detaljerad inom ca 15 meter från huset. Rör scenen med ett finger för att vrida, två fingrar för att panorera/zooma.</div>
+    </div>
+  </div>
+
+  <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/"}}</script>
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js';
+    import { OrbitControls } from 'https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/controls/OrbitControls.js';
+
+    const app = document.getElementById('app');
+    const timeSlider = document.getElementById('timeSlider');
+    const timeLabel = document.getElementById('timeLabel');
+    const rendererBadge = document.getElementById('rendererBadge');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x9ec6e5);
+    scene.fog = new THREE.Fog(0x9ec6e5, 45, 125);
+
+    let renderer;
+    let rendererMode = 'WebGL';
+
+    async function createRenderer() {
+      if (navigator.gpu) {
+        try {
+          const mod = await import('https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/renderers/webgpu/WebGPURenderer.js');
+          const WebGPURenderer = mod.default;
+          renderer = new WebGPURenderer({ antialias: true, alpha: false });
+          await renderer.init();
+          rendererMode = 'WebGPU';
+        } catch (err) {
+          console.warn('WebGPU unavailable, using WebGL fallback.', err);
+          renderer = undefined;
+          rendererMode = 'WebGL';
+        }
+      }
+
+      if (!renderer) {
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+      }
+
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      app.appendChild(renderer.domElement);
+      rendererBadge.textContent = rendererMode === 'WebGPU'
+        ? 'Renderer: WebGPU prioriterad för Safari på iPhone 17 Pro'
+        : 'Renderer: WebGL2-fallback (behåller samma scenstruktur)';
+    }
+
+    await createRenderer();
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 350);
+    camera.position.set(14, 7, 18);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(2.6, 2.0, 0.2);
+    controls.maxPolarAngle = Math.PI * 0.48;
+    controls.minDistance = 6;
+    controls.maxDistance = 38;
+    controls.enablePan = true;
+
+    const hemi = new THREE.HemisphereLight(0xbfd7eb, 0x6b6250, 0.95);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xffd4a1, 2.8);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -28;
+    sun.shadow.camera.right = 28;
+    sun.shadow.camera.top = 28;
+    sun.shadow.camera.bottom = -28;
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 90;
+    sun.shadow.bias = -0.0001;
+    sun.shadow.normalBias = 0.02;
+    scene.add(sun);
+    scene.add(sun.target);
+
+    const warmFill = new THREE.DirectionalLight(0xffe3b9, 0.22);
+    warmFill.position.set(-12, 8, 18);
+    scene.add(warmFill);
+
+    const coolFill = new THREE.DirectionalLight(0xb0c8dc, 0.18);
+    coolFill.position.set(10, 14, -8);
+    scene.add(coolFill);
+
+    function makeCanvasTexture(drawFn, size = 1024, repeatX = 1, repeatY = 1) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      drawFn(ctx, size);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = renderer.capabilities?.getMaxAnisotropy?.() || 1;
+      return tex;
+    }
+
+    const groundColorMap = makeCanvasTexture((ctx, size) => {
+      ctx.fillStyle = '#88775f';
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 2500; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = 3 + Math.random() * 12;
+        const g = 90 + Math.floor(Math.random() * 50);
+        ctx.fillStyle = `rgba(${80 + Math.floor(Math.random() * 25)}, ${g}, ${50 + Math.floor(Math.random() * 25)}, ${0.08 + Math.random() * 0.07})`;
+        ctx.beginPath();
+        ctx.ellipse(x, y, r * 1.4, r, Math.random() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      for (let i = 0; i < 4200; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        ctx.fillStyle = `rgba(${118 + Math.floor(Math.random() * 30)}, ${96 + Math.floor(Math.random() * 20)}, ${66 + Math.floor(Math.random() * 20)}, ${0.18 + Math.random() * 0.12})`;
+        ctx.fillRect(x, y, 1 + Math.random() * 4, 8 + Math.random() * 18);
+      }
+      for (let i = 0; i < 160; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const w = 16 + Math.random() * 48;
+        const h = 8 + Math.random() * 22;
+        ctx.fillStyle = `rgba(${170 + Math.floor(Math.random() * 20)}, ${168 + Math.floor(Math.random() * 18)}, ${155 + Math.floor(Math.random() * 18)}, ${0.13 + Math.random() * 0.1})`;
+        ctx.beginPath();
+        ctx.ellipse(x, y, w, h, Math.random() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }, 1024, 8, 8);
+
+    const deckMap = makeCanvasTexture((ctx, size) => {
+      ctx.fillStyle = '#b69e79';
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 18; i++) {
+        const x = i * (size / 18);
+        ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.02)';
+        ctx.fillRect(x, 0, size / 18, size);
+      }
+      for (let i = 0; i < 2600; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        ctx.fillStyle = Math.random() < 0.5 ? 'rgba(92,72,48,0.15)' : 'rgba(255,255,255,0.03)';
+        ctx.fillRect(x, y, 3 + Math.random() * 12, 0.6 + Math.random() * 1.6);
+      }
+      for (let i = 0; i < 60; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = 12 + Math.random() * 18;
+        ctx.strokeStyle = 'rgba(76, 56, 36, 0.16)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }, 1024, 4, 4);
+
+    const barkMap = makeCanvasTexture((ctx, size) => {
+      ctx.fillStyle = '#715840';
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 1800; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const w = 2 + Math.random() * 14;
+        const h = 12 + Math.random() * 42;
+        ctx.fillStyle = Math.random() < 0.5 ? 'rgba(46,35,24,0.28)' : 'rgba(152,126,94,0.15)';
+        ctx.fillRect(x, y, w, h);
+      }
+    }, 1024, 2, 6);
+
+    const wallMap = makeCanvasTexture((ctx, size) => {
+      ctx.fillStyle = '#52352c';
+      ctx.fillRect(0, 0, size, size);
+      const boards = 14;
+      for (let i = 0; i < boards; i++) {
+        const y = i * (size / boards);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.03)';
+        ctx.fillRect(0, y, size, size / boards - 2);
+      }
+      for (let i = 0; i < 1200; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        ctx.fillStyle = Math.random() < 0.5 ? 'rgba(30,22,18,0.1)' : 'rgba(145,101,80,0.06)';
+        ctx.fillRect(x, y, 5 + Math.random() * 25, 1 + Math.random() * 3);
+      }
+    }, 1024, 2, 2);
+
+    const greenMap = makeCanvasTexture((ctx, size) => {
+      ctx.fillStyle = '#4e6844';
+      ctx.fillRect(0, 0, size, size);
+      for (let i = 0; i < 3600; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = 2 + Math.random() * 16;
+        ctx.fillStyle = `rgba(${40 + Math.floor(Math.random() * 30)}, ${78 + Math.floor(Math.random() * 80)}, ${32 + Math.floor(Math.random() * 30)}, ${0.1 + Math.random() * 0.18})`;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }, 1024, 2, 2);
+
+    const materials = {
+      ground: new THREE.MeshStandardMaterial({ map: groundColorMap, color: 0xffffff, roughness: 1.0, metalness: 0.0 }),
+      deck: new THREE.MeshStandardMaterial({ map: deckMap, color: 0xf4e6c3, roughness: 0.88, metalness: 0.02 }),
+      wall: new THREE.MeshStandardMaterial({ map: wallMap, color: 0xffffff, roughness: 0.9, metalness: 0.02 }),
+      trim: new THREE.MeshStandardMaterial({ color: 0xf4f0e7, roughness: 0.68 }),
+      darkMetal: new THREE.MeshStandardMaterial({ color: 0x26282d, roughness: 0.48, metalness: 0.55 }),
+      bark: new THREE.MeshStandardMaterial({ map: barkMap, color: 0xffffff, roughness: 0.95 }),
+      pineNeedles: new THREE.MeshStandardMaterial({ map: greenMap, color: 0xffffff, roughness: 0.96 }),
+      juniper: new THREE.MeshStandardMaterial({ map: greenMap, color: 0xb2cda7, roughness: 0.94 }),
+      stone: new THREE.MeshStandardMaterial({ color: 0xb0ac9b, roughness: 0.98 }),
+      glass: new THREE.MeshPhysicalMaterial({ color: 0xf4fbff, roughness: 0.04, transmission: 0.15, transparent: true, opacity: 0.45, thickness: 0.01, metalness: 0.0, reflectivity: 0.25 }),
+      charcoal: new THREE.MeshStandardMaterial({ color: 0x2d251f, roughness: 0.84 }),
+      fabric: new THREE.MeshStandardMaterial({ color: 0xc9bfae, roughness: 0.96 }),
+    };
+
+    const world = new THREE.Group();
+    scene.add(world);
+
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 140, 10, 10), materials.ground);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    world.add(ground);
+
+    function addRock(x, z, sx, sy, sz, rotY = 0) {
+      const g = new THREE.DodecahedronGeometry(1.0, 0);
+      const m = new THREE.Mesh(g, materials.stone);
+      m.position.set(x, sy * 0.35, z);
+      m.rotation.y = rotY;
+      m.scale.set(sx, sy, sz);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      world.add(m);
+      return m;
+    }
+
+    [
+      [-9, 13, 1.6, 0.7, 1.4, 0.4],
+      [-7, 14.5, 0.7, 0.3, 1.0, 1.1],
+      [10, 10.5, 1.4, 0.5, 0.9, 2.1],
+      [12.4, 11.8, 0.7, 0.28, 0.9, 0.8],
+      [1.2, 16.8, 0.9, 0.35, 0.7, 0.5],
+      [-15, 3.5, 1.1, 0.42, 0.9, 0.2]
+    ].forEach(v => addRock(...v));
+
+    const house = new THREE.Group();
+    world.add(house);
+    house.position.set(0, 0, 0);
+
+    function addHouseBody() {
+      const main = new THREE.Mesh(new THREE.BoxGeometry(13, 4.2, 6.4), materials.wall);
+      main.position.set(-1.3, 2.1, -2.4);
+      main.castShadow = true;
+      main.receiveShadow = true;
+      house.add(main);
+
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(5.4, 3.5, 4.0), materials.wall);
+      wing.position.set(7.6, 1.75, -1.4);
+      wing.castShadow = true;
+      wing.receiveShadow = true;
+      house.add(wing);
+
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(13.7, 0.26, 7.0), materials.darkMetal);
+      roof.position.set(-1.3, 4.35, -2.4);
+      roof.rotation.z = -0.04;
+      roof.castShadow = true;
+      house.add(roof);
+
+      const roof2 = new THREE.Mesh(new THREE.BoxGeometry(6.1, 0.22, 4.7), materials.darkMetal);
+      roof2.position.set(7.6, 3.63, -1.4);
+      roof2.rotation.z = -0.025;
+      roof2.castShadow = true;
+      house.add(roof2);
+
+      const fascia = new THREE.Mesh(new THREE.BoxGeometry(13.9, 0.16, 0.2), materials.darkMetal);
+      fascia.position.set(-1.3, 4.12, 1.08);
+      house.add(fascia);
+    }
+
+    function addWindow(x, y, z, w, h, side = 'front') {
+      const frameDepth = 0.18;
+      const outer = new THREE.Group();
+      const frameMat = materials.trim;
+      const glassMat = materials.glass;
+      const horiz = new THREE.BoxGeometry(w, 0.14, frameDepth);
+      const vert = new THREE.BoxGeometry(0.14, h, frameDepth);
+      const top = new THREE.Mesh(horiz, frameMat); top.position.set(0, h / 2 - 0.07, 0);
+      const bottom = new THREE.Mesh(horiz, frameMat); bottom.position.set(0, -h / 2 + 0.07, 0);
+      const left = new THREE.Mesh(vert, frameMat); left.position.set(-w / 2 + 0.07, 0, 0);
+      const right = new THREE.Mesh(vert, frameMat); right.position.set(w / 2 - 0.07, 0, 0);
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.1, h - 0.24, frameDepth), frameMat);
+      const transom = new THREE.Mesh(new THREE.BoxGeometry(w - 0.24, 0.09, frameDepth), frameMat);
+      transom.position.y = 0.2;
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.2, h - 0.2), glassMat);
+      glass.position.z = 0.01;
+      glass.castShadow = false;
+      [top, bottom, left, right, mullion, transom, glass].forEach(m => outer.add(m));
+      outer.position.set(x, y, z);
+      if (side === 'side') outer.rotation.y = Math.PI / 2;
+      house.add(outer);
+    }
+
+    function addDoor(x, y, z, w, h) {
+      const group = new THREE.Group();
+      const frame = new THREE.BoxGeometry(w, h, 0.12);
+      const panel = new THREE.Mesh(frame, materials.trim);
+      group.add(panel);
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.22, h - 0.22), materials.glass);
+      glass.position.z = 0.065;
+      group.add(glass);
+      group.position.set(x, y, z);
+      house.add(group);
+    }
+
+    addHouseBody();
+    addWindow(-3.8, 2.2, 0.82, 1.1, 1.7);
+    addWindow(-2.5, 2.2, 0.82, 1.1, 1.7);
+    addWindow(-1.2, 2.2, 0.82, 1.1, 1.7);
+    addDoor(0.9, 2.08, 0.84, 1.0, 2.04);
+    addDoor(1.95, 2.08, 0.84, 1.0, 2.04);
+    addWindow(6.5, 2.0, 0.55, 0.78, 2.05, 'side');
+    addWindow(8.8, 2.0, 0.62, 0.62, 0.62);
+
+    function addDeck() {
+      const deck = new THREE.Group();
+      world.add(deck);
+      deck.position.set(0.2, 0.04, 3.9);
+
+      const deckBase = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.28, 5.4), materials.deck);
+      deckBase.position.set(0, 0.0, 0);
+      deckBase.castShadow = true;
+      deckBase.receiveShadow = true;
+      deck.add(deckBase);
+
+      const extension = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.24, 3.2), materials.deck);
+      extension.position.set(3.4, 0.02, -2.2);
+      extension.castShadow = true;
+      extension.receiveShadow = true;
+      deck.add(extension);
+
+      const stairGeom = new THREE.BoxGeometry(1.8, 0.18, 0.55);
+      for (let i = 0; i < 3; i++) {
+        const s = new THREE.Mesh(stairGeom, materials.deck);
+        s.position.set(-4.6, -0.05 - i * 0.18, 2.25 + i * 0.48);
+        s.castShadow = true;
+        s.receiveShadow = true;
+        deck.add(s);
+      }
+
+      const sideStep = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 1.2), materials.deck);
+      sideStep.position.set(5.4, -0.1, -1.9);
+      sideStep.castShadow = true;
+      sideStep.receiveShadow = true;
+      deck.add(sideStep);
+
+      const legGeom = new THREE.BoxGeometry(0.22, 1.06, 0.22);
+      const railGeom = new THREE.BoxGeometry(1.45, 0.10, 0.14);
+      const rails = [
+        [-1.8, 0.62, -2.7], [0.2, 0.62, -2.7], [2.1, 0.62, -2.7], [4.0, 0.62, -2.7],
+        [4.95, 0.62, -1.7], [4.95, 0.62, -0.4],
+      ];
+      rails.forEach(([x, y, z]) => {
+        const post = new THREE.Mesh(legGeom, materials.deck);
+        post.position.set(x, y - 0.1, z);
+        post.castShadow = true;
+        post.receiveShadow = true;
+        deck.add(post);
+      });
+
+      const topRailFront = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.10, 0.14), materials.deck);
+      topRailFront.position.set(1.2, 1.12, -2.7);
+      topRailFront.castShadow = true;
+      deck.add(topRailFront);
+
+      const topRailSide = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.10, 2.75), materials.deck);
+      topRailSide.position.set(4.95, 1.12, -1.35);
+      topRailSide.castShadow = true;
+      deck.add(topRailSide);
+
+      const chair = new THREE.Group();
+      chair.position.set(-4.0, 0.28, -0.6);
+      deck.add(chair);
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.06, 0.72), materials.charcoal);
+      seat.position.y = 0.5;
+      chair.add(seat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.9, 0.06), materials.charcoal);
+      back.position.set(0, 0.92, -0.33);
+      chair.add(back);
+      [[-0.26,0.25,-0.26],[0.26,0.25,-0.26],[-0.26,0.25,0.26],[0.26,0.25,0.26]].forEach(([x,y,z])=>{
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.5, 0.06), materials.charcoal);
+        leg.position.set(x,y,z);
+        chair.add(leg);
+      });
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.05, 0.12), materials.charcoal);
+      armL.position.set(-0.37, 0.78, 0.0); armL.rotation.z = Math.PI/2; chair.add(armL);
+      const armR = armL.clone(); armR.position.x = 0.37; chair.add(armR);
+      chair.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    }
+    addDeck();
+
+    function createPine(height = 8.5, lean = 0, crownScale = 1) {
+      const pine = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, height, 12), materials.bark);
+      trunk.position.y = height / 2;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      pine.add(trunk);
+
+      const levels = Math.max(4, Math.floor(height / 1.8));
+      for (let i = 0; i < levels; i++) {
+        const y = height * (0.34 + i / (levels + 2) * 0.55);
+        const branchLength = THREE.MathUtils.lerp(1.5, 2.7, i / levels) * crownScale;
+        const branchCount = 3 + (i % 2);
+        for (let j = 0; j < branchCount; j++) {
+          const a = (j / branchCount) * Math.PI * 2 + (i % 2) * 0.6;
+          const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.08, branchLength, 6), materials.bark);
+          branch.position.set(Math.cos(a) * branchLength * 0.35, y, Math.sin(a) * branchLength * 0.35);
+          branch.rotation.z = Math.PI / 2.55;
+          branch.rotation.y = a;
+          branch.castShadow = true;
+          pine.add(branch);
+
+          const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.52 * crownScale, 9, 8), materials.pineNeedles);
+          tuft.scale.set(1.6, 0.85, 1.2);
+          tuft.position.set(Math.cos(a) * branchLength * 0.9, y + 0.18, Math.sin(a) * branchLength * 0.9);
+          tuft.castShadow = true;
+          pine.add(tuft);
+        }
+      }
+
+      pine.rotation.z = lean;
+      return pine;
+    }
+
+    function createJuniper(scale = 1.0) {
+      const shrub = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.75 * scale, 6), materials.bark);
+      base.position.y = 0.35 * scale;
+      base.castShadow = true;
+      shrub.add(base);
+      for (let i = 0; i < 9; i++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.42 * scale, 7, 6), materials.juniper);
+        puff.scale.set(1.1 + Math.random() * 0.5, 0.9 + Math.random() * 0.35, 1.0 + Math.random() * 0.5);
+        puff.position.set((Math.random() - 0.5) * 0.75 * scale, 0.2 * scale + Math.random() * 1.0 * scale, (Math.random() - 0.5) * 0.75 * scale);
+        puff.castShadow = true;
+        shrub.add(puff);
+      }
+      return shrub;
+    }
+
+    const vegetation = new THREE.Group();
+    world.add(vegetation);
+
+    const pines = [
+      { x: -8.8, z: 0.8, h: 8.6, lean: 0.05, s: 1.05 },
+      { x: -5.7, z: -7.1, h: 9.0, lean: -0.03, s: 1.12 },
+      { x: 2.0, z: -10.2, h: 9.6, lean: -0.01, s: 1.12 },
+      { x: 7.2, z: -8.8, h: 8.1, lean: 0.02, s: 0.96 },
+      { x: 11.6, z: -5.6, h: 7.4, lean: 0.0, s: 0.88 },
+      { x: 13.5, z: 4.4, h: 8.8, lean: -0.04, s: 1.0 },
+      { x: 8.2, z: 9.0, h: 7.2, lean: 0.03, s: 0.9 },
+      { x: -1.6, z: 12.8, h: 6.8, lean: 0.01, s: 0.85 },
+      { x: -12.2, z: 10.6, h: 7.6, lean: 0.02, s: 0.95 }
+    ];
+    pines.forEach(spec => {
+      const pine = createPine(spec.h, spec.lean, spec.s);
+      pine.position.set(spec.x, 0, spec.z);
+      vegetation.add(pine);
+    });
+
+    [
+      [-10.8, -1.7, 1.2], [-11.5, 3.8, 1.4], [-7.6, 5.1, 1.35], [-5.5, 8.8, 1.2],
+      [3.6, -7.6, 1.15], [6.2, -6.4, 1.55], [9.6, -2.8, 1.35], [12.4, -0.7, 1.1],
+      [12.5, 5.5, 1.5], [5.6, 10.8, 1.25], [1.5, 14.1, 1.0], [-3.8, 13.4, 1.05],
+      [-14.2, 8.8, 1.45], [-15.6, 1.2, 1.25]
+    ].forEach(([x, z, s]) => {
+      const jun = createJuniper(s);
+      jun.position.set(x, 0, z);
+      vegetation.add(jun);
+    });
+
+    function addGrassPatch(x, z, radius = 1.8, density = 32) {
+      const group = new THREE.Group();
+      const bladeMat = new THREE.MeshStandardMaterial({ color: 0x7f9267, roughness: 1.0, side: THREE.DoubleSide });
+      const bladeGeo = new THREE.PlaneGeometry(0.06, 0.48, 1, 4);
+      for (let i = 0; i < density; i++) {
+        const blade = new THREE.Mesh(bladeGeo, bladeMat);
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * radius;
+        blade.position.set(x + Math.cos(a) * r, 0.16 + Math.random() * 0.1, z + Math.sin(a) * r);
+        blade.rotation.y = Math.random() * Math.PI;
+        blade.rotation.z = (Math.random() - 0.5) * 0.3;
+        blade.castShadow = true;
+        group.add(blade);
+      }
+      world.add(group);
+    }
+
+    [
+      [-14, 12], [-9, 15], [-3, 14], [2, 13], [6, 12], [10, 10], [14, 6], [12, 2], [8, 0],
+      [-8, -10], [0, -12], [6, -11], [-14, 4], [-12, -4], [4, 16]
+    ].forEach(p => addGrassPatch(p[0], p[1], 1.9, 24));
+
+    function addPath() {
+      const pathMat = new THREE.MeshStandardMaterial({ color: 0xb9aa90, roughness: 0.94 });
+      const pts = [
+        new THREE.Vector3(-18, 0.02, 10),
+        new THREE.Vector3(-11, 0.02, 8.5),
+        new THREE.Vector3(-6, 0.02, 6.3),
+        new THREE.Vector3(-3, 0.02, 4.6),
+        new THREE.Vector3(-1, 0.02, 3.7),
+      ];
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.hypot(dx, dz);
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.03, 0.85), pathMat);
+        seg.position.set((a.x + b.x) / 2, 0.03, (a.z + b.z) / 2);
+        seg.rotation.y = Math.atan2(dz, dx);
+        seg.receiveShadow = true;
+        world.add(seg);
+      }
+    }
+    addPath();
+
+    const sunState = {
+      hour: parseFloat(timeSlider.value)
+    };
+
+    function updateSun(hour) {
+      sunState.hour = hour;
+      const t = (hour - 6) / 16; // 6..22
+      const azimuth = THREE.MathUtils.degToRad(130 + t * 190); // SE -> WNW-ish
+      const elevationDeg = THREE.MathUtils.lerp(8, 42, Math.sin(Math.min(Math.max(t, 0), 1) * Math.PI));
+      const eveningFactor = THREE.MathUtils.smoothstep(hour, 17.5, 21.5);
+      const elevation = THREE.MathUtils.degToRad(Math.max(4, elevationDeg * (hour > 18 ? THREE.MathUtils.lerp(1, 0.55, (hour - 18) / 4) : 1)));
+      const radius = 32;
+      sun.position.set(Math.cos(azimuth) * radius, Math.sin(elevation) * radius, Math.sin(azimuth) * radius);
+      sun.target.position.set(0, 0, 0);
+      const sky = new THREE.Color().setHSL(0.58 - eveningFactor * 0.06, 0.45, 0.74 - eveningFactor * 0.12);
+      const fog = new THREE.Color().setHSL(0.58 - eveningFactor * 0.08, 0.35, 0.72 - eveningFactor * 0.16);
+      const sunColor = new THREE.Color().setHSL(0.10, 0.72, 0.78 - eveningFactor * 0.08);
+      const hemiSky = new THREE.Color().setHSL(0.57, 0.36, 0.77 - eveningFactor * 0.10);
+      const hemiGround = new THREE.Color().setHSL(0.11, 0.24, 0.42 + eveningFactor * 0.05);
+      scene.background.copy(sky);
+      scene.fog.color.copy(fog);
+      sun.color.copy(sunColor);
+      sun.intensity = THREE.MathUtils.lerp(2.3, 3.1, 1 - eveningFactor * 0.35);
+      hemi.color.copy(hemiSky);
+      hemi.groundColor.copy(hemiGround);
+      warmFill.intensity = 0.18 + eveningFactor * 0.16;
+      coolFill.intensity = 0.25 - eveningFactor * 0.09;
+      renderer.toneMappingExposure = 1.0 + (1 - eveningFactor) * 0.16 + eveningFactor * 0.08;
+      timeLabel.textContent = `${String(Math.floor(hour)).padStart(2,'0')}:${String(Math.round((hour % 1) * 60)).padStart(2,'0')}`;
+    }
+
+    updateSun(sunState.hour);
+    timeSlider.addEventListener('input', (e) => updateSun(parseFloat(e.target.value)));
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      const elapsed = clock.getElapsedTime();
+      vegetation.children.forEach((child, i) => {
+        if (child.type === 'Group' && child.children.length > 4) {
+          child.rotation.y += Math.sin(elapsed * 0.18 + i * 0.7) * 0.00035;
+        }
+      });
+      controls.update();
+      renderer.render(scene, camera);
+      requestAnimationFrame(animate);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>
