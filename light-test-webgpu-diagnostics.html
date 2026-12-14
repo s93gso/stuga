@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="sv"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Skogby – WebGPU ljusprov 04</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:#191c20;color:#fff;font:15px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;overflow:hidden}canvas{position:fixed;z-index:0;display:block;inset:0;width:100%;height:100%;touch-action:none}#hud{position:fixed;z-index:2;top:max(10px,env(safe-area-inset-top));left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}#info,#buttons,#error,#nav{background:#171b20d9;backdrop-filter:blur(16px);border:1px solid #ffffff24;border-radius:12px;padding:10px;pointer-events:auto}#info{font-size:12px;max-width:63%;line-height:1.5}strong{font-size:14px}button,select{font:inherit;color:white;background:#ffffff16;border:1px solid #ffffff40;border-radius:10px;padding:9px;touch-action:manipulation}button:active{background:#ffffff40}#buttons{display:grid;gap:6px;max-width:44%}#nav{position:fixed;z-index:2;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center}#error{position:fixed;z-index:3;top:50%;left:10%;right:10%;transform:translateY(-50%);line-height:1.5;overflow-wrap:anywhere;max-height:80vh;overflow:auto}a{color:#c3dfef}#stats{font-variant-numeric:tabular-nums}small{color:#cbd0d5}[hidden]{display:none!important}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/webgpu":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js","three/tsl":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/","three/":"https://cdn.jsdelivr.net/npm/three@0.187.0/","three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.1/src/index.js","three-mesh-bvh/webgpu":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.1/src/webgpu/index.js","three-mesh-bvh/":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.1/","three-gpu-pathtracer":"https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.31/src/index.js","three-gpu-pathtracer/webgpu":"https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.31/src/webgpu/index.js","oidn-webgpu":"https://cdn.jsdelivr.net/npm/oidn-webgpu@0.6.0/+esm","@pmndrs/upscaler":"https://cdn.jsdelivr.net/npm/@pmndrs/upscaler@0.3.0/dist/index.js"}}</script></head>
+<body><div id="hud"><div id="info"><strong>Ljusprov 04 · White Room</strong><br><span id="status">Laddar WebGPU-bibliotek…</span><br><span id="stats"></span><br><span id="dnstatus">OIDN: väntar</span><br><span id="fsrstatus">FSR: av</span><br><span id="gpuerror" style="color:#ffb5a3;overflow-wrap:anywhere"></span><br><small><a href="https://benedikt-bitterli.me/resources/">Jay-Artist / Bitterli</a> · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></small></div><div id="buttons"><button id="mode" disabled>Path tracing</button><button id="denoise" disabled>OIDN på</button><button id="fsr" disabled>FSR av</button><button id="raw" disabled>Råbild av</button><select id="quality" aria-label="Kvalitet" disabled><option value="16">16 sampel</option><option value="32">32 sampel</option><option value="64">64 sampel</option></select><button id="reset" disabled>Startvy</button></div></div>
+<div id="nav" hidden><button data-move="left">←</button><button data-move="forward">↑</button><button data-move="back">↓</button><button data-move="right">→</button></div><div id="error" hidden></div>
+<script type="module">
+const $=s=>document.querySelector(s),status=$('#status'),stats=$('#stats'),error=$('#error'),mode=$('#mode'),quality=$('#quality'),reset=$('#reset'),nav=$('#nav'),dn=$('#denoise'),dnstatus=$('#dnstatus'),fsrstatus=$('#fsrstatus'),fsr=$('#fsr'),raw=$('#raw'),gpuerror=$('#gpuerror');
+let stopped=false;
+function fail(e){stopped=true;status.textContent='Start-/renderingsfel';error.hidden=false;error.replaceChildren(document.createTextNode(String(e?.message||e)));const a=document.createElement('a');a.href='https://gkjohnson.github.io/three-gpu-pathtracer/equirect.html';a.textContent='Originalets WebGPU-interiör';error.append(document.createElement('hr'),a);}
+window.addEventListener('unhandledrejection',e=>fail(e.reason));window.addEventListener('error',e=>fail(e.error||e.message));
+try {
+if(!navigator.gpu)throw Error('WebGPU saknas. Ingen WebGL-fallback används.');
+const adapter=await navigator.gpu.requestAdapter({powerPreference:'high-performance'});if(!adapter)throw Error('WebGPU-adapter saknas.');
+const T=await import('three/webgpu');
+const [{GLTFLoader},{DRACOLoader},{OrbitControls},{WebGPUPathTracer,OIDNDenoiser,FSRUpscaler},{MeshoptDecoder},{initUNetFromURL},{Upscaler}]=await Promise.all([import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/DRACOLoader.js'),import('three/addons/controls/OrbitControls.js'),import('three-gpu-pathtracer/webgpu'),import('three/addons/libs/meshopt_decoder.module.js'),import('oidn-webgpu'),import('@pmndrs/upscaler')]);
+status.textContent='Initierar WebGPU…';
+const requiredLimits={};for(const key of ['maxBufferSize','maxStorageBufferBindingSize']){if(Number.isFinite(adapter.limits[key]))requiredLimits[key]=adapter.limits[key]}
+const renderer=new T.WebGPURenderer({antialias:true,requiredLimits,trackTimestamp:adapter.features.has('timestamp-query')});
+await renderer.init();if(!renderer.backend.isWebGPUBackend)throw Error('WebGPU kunde inte starta. WebGL är inte ett godkänt alternativ i detta test.');
+renderer.backend.device.addEventListener('uncapturederror',e=>{gpuerror.textContent='GPU: '+String(e.error?.message||e.error);});
+renderer.backend.device.lost.then(info=>fail('GPU-enheten förlorades: '+info.message));
+renderer.toneMapping=T.ACESFilmicToneMapping;
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
+document.body.prepend(renderer.domElement);
+status.textContent='WebGPU aktiv · laddar modell…';
+const draco=new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/libs/draco/gltf/');
+const gltf=await new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder).loadAsync('https://raw.githubusercontent.com/gkjohnson/3d-demo-data/main/models/bitterli-rendering-resources/white-room.glb',e=>{if(e.total)status.textContent='Modell: '+Math.round(e.loaded/e.total*100)+'%'});
+draco.dispose();
+const scene=new T.Scene();scene.background=new T.Color(0xffffff);scene.add(gltf.scene);scene.updateMatrixWorld(true);
+// Keep the geometry and authored materials. The upstream equirect example also
+// assigns transmission thickness so transmissive materials render as volumes.
+gltf.scene.traverse(c=>{if(c.material&&!Array.isArray(c.material)&&c.material.transmission>0)c.material.thickness=1});
+let source;gltf.scene.traverse(c=>{if(!source&&c.isPerspectiveCamera)source=c});if(!source)throw Error('Modellen saknar perspektivkamera.');
+const camera=new T.PerspectiveCamera(source.fov,innerWidth/innerHeight,.025,500);camera.position.setFromMatrixPosition(source.matrixWorld);source.getWorldQuaternion(camera.quaternion);
+const dir=new T.Vector3(0,0,-1).applyQuaternion(camera.quaternion),size=new T.Box3().setFromObject(gltf.scene).getSize(new T.Vector3()).length();
+const controls=new OrbitControls(camera,renderer.domElement);controls.target.copy(camera.position).addScaledVector(dir,Math.max(.2,Math.min(3,size*.2)));controls.enableDamping=false;controls.enablePan=true;controls.update();controls.saveState();
+let triangles=0;gltf.scene.traverse(o=>{if(o.isMesh)triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3});
+const pt=new WebGPUPathTracer(renderer);pt.dynamicLowRes=true;pt.frameBudget=100000;pt.maxSamples=16;pt.renderScale=.5;
+let tracing=true,denoising=true,upscaling=false,rawOutput=false,denoiseError='';
+const denoiser=new OIDNDenoiser({initUNetFromURL,auxWeightsUrl:'https://raw.githubusercontent.com/gkjohnson/three-gpu-pathtracer/v0.0.31/example/src/denoise/rt_hdr_alb_nrm.tza',maxTileSize:256,dynamicTile:false});
+denoiser.addEventListener('error',e=>{denoiseError=String(e.error?.message||e.error);dnstatus.textContent='OIDN-fel: '+denoiseError;});
+denoiser.addEventListener('progress',e=>{dnstatus.textContent='OIDN: bearbetar…'});
+pt.setDenoiser(denoiser);
+const upscaler=new FSRUpscaler({Upscaler,sharpness:.35});// Start with upstream's direct presentation, without FSR.
+pt.setUpscaler(null);
+pt.addEventListener('progress',({stage,progress,samples})=>{
+ status.textContent='WebGPU · '+({building:'bygger BVH',compiling:'kompilerar shaders',rendering:'renderar',denoising:'brusreducerar'}[stage]||stage||'aktiv');
+ if(samples)stats.textContent=Number(samples.avg).toFixed(1)+' sampel · '+Math.round(triangles).toLocaleString('sv-SE')+' trianglar';
+});
+status.textContent='WebGPU · bygger scenens accelerationstrukturer…';
+await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+// Use the documented main-thread BVH path to avoid cross-origin module workers on Pages.
+await pt.setScene(scene,camera);
+controls.addEventListener('change',()=>{denoiseError='';pt.updateCamera()});
+mode.onclick=()=>{tracing=!tracing;mode.textContent=tracing?'Path tracing':'Raster';if(tracing)pt.updateCamera()};
+dn.onclick=()=>{denoising=!denoising;denoiseError='';pt.setDenoiser(denoising?denoiser:null);dn.textContent=denoising?'OIDN på':'OIDN av'};
+fsr.onclick=()=>{upscaling=!upscaling;pt.setUpscaler(upscaling?upscaler:null);fsr.textContent=upscaling?'FSR på':'FSR av';};
+raw.onclick=()=>{rawOutput=!rawOutput;raw.textContent=rawOutput?'Råbild på':'Råbild av';};
+quality.onchange=()=>{pt.maxSamples=Number(quality.value);denoiseError='';pt.reset()};
+reset.onclick=()=>{controls.reset();pt.updateCamera()};
+const moveStep=Math.max(.02,Math.min(.3,size*.025));
+nav.querySelectorAll('button').forEach(b=>b.onclick=()=>{const v=camera.getWorldDirection(new T.Vector3());v.y=0;v.normalize();const right=new T.Vector3().crossVectors(v,camera.up).normalize();let d=b.dataset.move;const delta=(d==='left'||d==='right'?right:v).multiplyScalar((d==='left'||d==='back'?-1:1)*moveStep);camera.position.add(delta);controls.target.add(delta);controls.update();pt.updateCamera()});
+window.addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();pt.updateCamera()});
+mode.disabled=dn.disabled=fsr.disabled=raw.disabled=quality.disabled=reset.disabled=false;nav.hidden=false;status.textContent='WebGPU aktiv';
+function loop(){if(stopped)return;requestAnimationFrame(loop);if(document.hidden)return;try{controls.update();if(tracing){renderer.setRenderTarget(null);pt.renderSample();if(rawOutput&&!pt.compiling&&!pt.lowResMode){pt.renderTo(null,{output:'accumulated'});}dnstatus.textContent=!denoising?'OIDN av':denoiseError?'OIDN-fel: '+denoiseError:denoiser.complete?'OIDN: klar':denoiser.running?'OIDN: bearbetar…':'OIDN: väntar på sampel';fsrstatus.textContent=rawOutput?'Visar råa ackumulerade sampel':!upscaling?'FSR: av':upscaler.texture?'FSR: textur producerad':'FSR: väntar';}else{renderer.render(scene,camera);dnstatus.textContent='Rasterjämförelse';fsrstatus.textContent='Ingen uppskalning i rasterläge';}}catch(e){fail(e)}}
+loop();
+}catch(e){fail(e)}
+</script></body></html>
