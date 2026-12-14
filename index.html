@@ -33,12 +33,12 @@ function windowFrame(axis,k,o){let {s,e,b,t,n,m}=o,f=.045;framebox(axis,k,s,e,b,
 function doorFrame(axis,k,o){let {s,e,t}=o;framebox(axis,k,s-.025,s+.035,0,t,.19,C.white);framebox(axis,k,e-.035,e+.025,0,t,.19,C.white);framebox(axis,k,s,e,t-.035,.055,.19,C.white);let S=s+.035,E=e-.03,label=o.label||'Dörr';function leaf(a,b,hinge,sign,name){doors.push({axis,k,s:a,e:b,w:b-a,h:t-.045,hinge,sign,glazed:!!o.glazed,external:!!o.external,label:name,angle:0,target:0})}if(o.double){let mid=(S+E)/2;leaf(S,mid-.005,'start',o.sign||1,label+' (1)');leaf(mid+.005,E,'end',-(o.sign||1),label+' (2)')}else leaf(S,E,o.hinge||'start',o.sign||1,label);}
 // Exterior walls; bedroom's small windows are 0.40 x 0.40 m, and glazed terrace door.
 wall('x',0,0,A,[w(.65,1.05,1.35,1.75),w(2.85,3.25,1.35,1.75)],-1);
-wall('z',0,0,Z0,[d(.84,2.07,{glazed:true,external:true,double:true,sign:1,label:'Stora sovrummets altandörr'})],-1);
-wall('z',0,Z0,Z1,[w(3.43,4.85,.58,2.04,2,2),w(4.98,6.12,.58,2.04,2,2),d(6.40,7.67,{glazed:true,external:true,double:true,sign:1,label:'Vardagsrummets altandörr'}),w(8.15,9.28,.6,2.04,2,2)],-1,3);
+wall('z',0,0,Z0,[d(.94,2.21,{glazed:true,external:true,double:true,sign:1,label:'Stora sovrummets altandörr'})],-1);
+wall('z',0,Z0,Z1,[w(3.32,4.61,.58,2.04,2,2),w(4.71,5.63,.58,2.04,2,2),d(5.765,7.035,{glazed:true,external:true,double:true,sign:1,label:'Vardagsrummets altandörr'}),w(8.15,9.28,.6,2.04,2,2)],-1,3);
 wall('z',A,0,Z0,[w(.76,1.16,1.35,1.75),w(1.99,2.39,1.35,1.75)],1);
 wall('x',Z1,0,A,[w(.21,2.75,.68,2.05,4,2)],1,0);
 wall('x',Z0,A,B,[w(5.42,6.50,.9,1.94,2,2)],-1);
-wall('z',B,Z0,Z2,[w(3.55,4.29,1.05,1.86),w(6.27,7.32,.93,1.91,2,2),w(9.25,9.65,1.45,1.85)],1);
+wall('z',B,Z0,Z2,[w(3.55,4.29,1.05,1.86),w(5.92,6.39,1.39,1.86,1,1),d(6.48,7.75,{glazed:true,external:true,double:true,sign:-1,label:'Kökets altandörr'}),w(9.25,9.65,1.45,1.85)],1);
 wall('x',Z2,A,B,[w(4.57,5.28,.38,2.02,1,3),w(6.02,6.49,1.39,1.86,1,1)],1);
 wall('z',A,Z1,Z2,[d(10.03,10.91,{external:true,hinge:'start',sign:1,label:'Ytterdörr'})],-1);
 // Interior partitions, kitchen opening and entrance circulation.
